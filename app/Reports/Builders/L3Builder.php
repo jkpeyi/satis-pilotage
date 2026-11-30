@@ -16,10 +16,10 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
- * L3 — Cartographie technique, for every product unless one is chosen. The document is laid out
- * to be read at a glance: key figures, the technologies with their support status, then one
- * block per application (its repositories and components). The full lists (components,
- * databases, dependencies) are in the XLSX annex. Integrations are not tracked; a future
+ * L3 — Cartographie technique, for every product unless one is chosen. The document is short, to
+ * be read at a glance: the technologies with their support status, then one block per
+ * application (its repositories and components). The full lists (components, databases,
+ * dependencies) are in the XLSX annex. Integrations are not tracked; a future
  * perspective (Satis_SaaS) is left out. Everything is entered by hand while the GitLab
  * integration is disabled; nothing is guessed.
  */
@@ -66,14 +66,11 @@ final class L3Builder implements ReportBuilder
         );
 
         return $content
-            ->set('overview.figures', $this->overview($versions, $technologies))
             ->set('technologies.table', $this->technologiesTable($technologies))
             ->set('applications.map', $this->applicationsMap($versions))
-            ->set('architecture.risks', $this->risks($versions, $technologies))
             ->annex('components', $this->componentsTable($versions))
             ->annex('databases', $this->databasesTable($versions))
-            ->annex('dependencies', $this->dependenciesTable($versions))
-            ->addPending('API et intégrations : non suivies dans l’application');
+            ->annex('dependencies', $this->dependenciesTable($versions));
     }
 
     /**
@@ -126,26 +123,6 @@ final class L3Builder implements ReportBuilder
             mb_strtolower($technology['name']),
             $technology['version'] ?? '',
         ));
-    }
-
-    /**
-     * @param  Collection<int, Version>  $versions
-     * @param  Collection<string, array{name: string, version: ?string, status: ?SupportStatus, support: ?string, applications: list<string>}>  $technologies
-     */
-    private function overview(Collection $versions, Collection $technologies): TextSection
-    {
-        $count = fn (SupportStatus $status): int => $technologies->filter(fn (array $technology): bool => $technology['status'] === $status)->count();
-
-        return (new TextSection)
-            ->figures([
-                'Produits' => $versions->pluck('product_id')->unique()->count(),
-                'Applications' => $versions->count(),
-                'Dépôts' => $versions->sum(fn (Version $version): int => $version->repositories->count()),
-                'Composants' => $versions->sum(fn (Version $version): int => $version->components->count()),
-                'Hors support' => $count(SupportStatus::OutOfSupport),
-                'Fin < 6 mois' => $count(SupportStatus::EndingSoon),
-            ])
-            ->note('Données saisies dans Satis Pilotage (intégration GitLab non activée). Les API et intégrations ne sont pas suivies. Listes complètes dans l’annexe XLSX.');
     }
 
     /**
@@ -326,44 +303,6 @@ final class L3Builder implements ReportBuilder
     }
 
     /**
-     * Short points of attention: technologies to act on, applications without architecture.
-     *
-     * @param  Collection<int, Version>  $versions
-     * @param  Collection<string, array{name: string, version: ?string, status: ?SupportStatus, support: ?string, applications: list<string>}>  $technologies
-     */
-    private function risks(Collection $versions, Collection $technologies): TextSection
-    {
-        $items = $technologies
-            ->filter(fn (array $technology): bool => in_array($technology['status'], [SupportStatus::OutOfSupport, SupportStatus::EndingSoon], true))
-            ->map(fn (array $technology): string => sprintf(
-                '%s %s — %s · %s',
-                $technology['name'], $technology['version'], mb_strtolower((string) $technology['support']),
-                implode(', ', $technology['applications']),
-            ))
-            ->values()->all();
-
-        $withoutComponents = $versions->filter(fn (Version $version): bool => $version->components->isEmpty());
-        if ($withoutComponents->isNotEmpty()) {
-            $items[] = 'Architecture non décrite : '.$withoutComponents->pluck('name')->implode(', ');
-        }
-
-        $withoutRepository = $versions->filter(fn (Version $version): bool => $version->repositories->isEmpty());
-        if ($withoutRepository->isNotEmpty()) {
-            $items[] = 'Aucun dépôt enregistré : '.$withoutRepository->pluck('name')->implode(', ');
-        }
-
-        $unknown = $technologies->filter(fn (array $technology): bool => $technology['status'] === SupportStatus::Unknown)->count();
-
-        $section = $items === []
-            ? (new TextSection)->paragraph('Aucun point d’attention sur les données saisies.')
-            : (new TextSection)->bullets($items);
-
-        return $unknown > 0
-            ? $section->note(sprintf('%d version%s de technologie sans date de fin de support dans le référentiel (« Inconnu »).', $unknown, $this->plural($unknown)))
-            : $section;
-    }
-
-    /**
      * @return 'success'|'warning'|'danger'|'neutral'
      */
     private function tone(SupportStatus $status): string
@@ -409,10 +348,5 @@ final class L3Builder implements ReportBuilder
     private function supportLabel(SupportStatus $status, ?string $endOfSupport): string
     {
         return $status->label().($endOfSupport !== null ? ' (fin : '.$endOfSupport.')' : '');
-    }
-
-    private function plural(int $count): string
-    {
-        return $count > 1 ? 's' : '';
     }
 }

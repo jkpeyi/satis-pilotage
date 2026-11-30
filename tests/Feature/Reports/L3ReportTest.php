@@ -47,9 +47,6 @@ it('maps the technologies with their support, the applications and the annex lis
         ->and($technologies->firstWhere('technology', 'Laravel'))->toMatchArray(['version' => '12.1.0', 'support' => 'Supporté (fin : 24/02/2099)'])
         ->and($technologies->firstWhere('technology', 'React')['support'])->toBe('Inconnu');
 
-    $figures = collect($sections['overview.figures']['blocks'])->firstWhere('type', 'figures')['items'];
-    expect($figures)->toBe(['Produits' => '1', 'Applications' => '1', 'Dépôts' => '1', 'Composants' => '3', 'Hors support' => '2', 'Fin < 6 mois' => '0']);
-
     // One block per application: heading, identifiers, repositories, components.
     $map = collect($sections['applications.map']['blocks']);
     expect($map->where('type', 'h2')->pluck('text')->all())->toBe(['Satis Macro'])
@@ -67,21 +64,20 @@ it('maps the technologies with their support, the applications and the annex lis
         'technology' => 'Laravel',
     ])
         ->and($snapshot['annex']['databases']['rows'][0])->toMatchArray(['database_engine' => 'MySQL', 'support' => 'Hors support (fin : 31/10/2023)'])
-        ->and(collect($snapshot['annex']['dependencies']['rows'])->firstWhere('dependency_name', 'php'))->toMatchArray(['dependency_version' => '7.4.33', 'evidence_url' => 'https://gitlab.example.test/satis/api'])
-        ->and($snapshot['pending'])->toBe(['API et intégrations : non suivies dans l’application']);
-
-    $risks = collect($sections['architecture.risks']['blocks'])->pluck('text')->implode("\n");
-    expect($risks)
-        ->toContain('MySQL 5.7 — hors support (fin : 31/10/2023) · Macro Alpha')
-        ->toContain('php 7.4.33 — hors support')
-        ->not->toContain('Laravel 12.1.0');
+        ->and(collect($snapshot['annex']['dependencies']['rows'])->firstWhere('dependency_name', 'php'))->toMatchArray(['dependency_version' => '7.4.33', 'evidence_url' => 'https://gitlab.example.test/satis/api']);
 
     Storage::disk('local')->assertExists([$generation->docx_path, $generation->xlsx_path]);
     expect(docxText(Storage::disk('local')->path($generation->docx_path)))
         ->not->toContain('{{')
         ->toContain('Technologies et support')
         ->toContain('Cartographie par application')
-        ->toContain('MODÈLE V2.0');
+        // Only the two sections and the short control block (template 3.0).
+        ->not->toContain('En bref')
+        ->not->toContain('Points d’attention')
+        ->not->toContain('Validation et réserves')
+        ->not->toContain('Dépôt / commit')
+        ->not->toContain('Auteur / validateur')
+        ->not->toContain('MODÈLE');
 });
 
 it('marks a component without repository as to be confirmed in the annex', function () {
@@ -89,7 +85,7 @@ it('marks a component without repository as to be confirmed in the annex', funct
 
     expect($generation->missing_count)->toBeGreaterThan(0)
         ->and(collect(json_decode($generation->snapshot, true)['sections'])->keys()->all())
-        ->toBe(['overview.figures', 'technologies.table', 'applications.map', 'architecture.risks']);
+        ->toBe(['technologies.table', 'applications.map']);
 });
 
 it('maps every product when none is chosen', function () {
@@ -103,7 +99,5 @@ it('maps every product when none is chosen', function () {
     expect(json_decode($generation->snapshot, true)['control']['product'])->toBe('Tous les produits')
         ->and($map->where('type', 'h2')->pluck('text')->all())->toBe(['Satis Assur', 'Satis Macro'])
         ->and($map->where('type', 'h3')->pluck('text')->all())->toBe(['Assur Beta', 'Macro Alpha'])
-        ->and(collect($sections['architecture.risks']['blocks'])->pluck('text')->implode("\n"))
-        ->toContain('Architecture non décrite : Assur Beta')
-        ->toContain('Aucun dépôt enregistré : Assur Beta');
+        ->and($map->pluck('text')->all())->toContain('Architecture non décrite : aucun composant enregistré.');
 });
