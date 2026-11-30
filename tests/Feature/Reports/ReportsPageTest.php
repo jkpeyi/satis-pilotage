@@ -111,3 +111,29 @@ it('still refuses any other change to a generated export', function () {
     expect(fn () => $generation->update(['title' => 'Autre', 'deleted_at' => now()]))->toThrow(LogicException::class)
         ->and(fn () => $generation->delete())->toThrow(LogicException::class);
 });
+
+it('generates L1 for every product and lets a customer be chosen without a product', function () {
+    $this->actingAs($this->user);
+
+    Livewire::test(Index::class)
+        ->assertSet('form.product_id', '')
+        ->assertSee('Tous les produits')
+        ->set('form.customer_id', (string) $this->version->customer_id)
+        ->call('generate')
+        ->assertHasNoErrors();
+
+    expect(ReportGeneration::query()->sole()->scope)->toBe(['product_id' => null, 'customer_id' => $this->version->customer_id]);
+});
+
+it('requires a product for the deliverables other than L1', function () {
+    $this->actingAs($this->user);
+
+    Livewire::test(Index::class)
+        ->set('form.code', 'L2')
+        ->assertSet('form.product_id', (string) $this->version->product_id)
+        ->set('form.product_id', '')
+        ->call('generate')
+        ->assertHasErrors(['form.product_id' => 'required']);
+
+    expect(ReportGeneration::query()->count())->toBe(0);
+});

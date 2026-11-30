@@ -31,14 +31,16 @@ final class L1Builder implements ReportBuilder
 
     public function build(ReportScope $scope): ReportContent
     {
-        $product = $scope->product();
+        // Every product unless one is chosen, every customer unless one is chosen.
+        $product = $scope->productOrNull();
         $customer = $scope->customer();
 
         $all = Version::query()
             ->active()
-            ->where('product_id', $product->id)
+            ->when($product !== null, fn ($query) => $query->where('product_id', $product?->id))
             ->when($customer !== null, fn ($query) => $query->where('customer_id', $customer?->id))
             ->with([
+                'product',
                 'customer',
                 'technicalOwner',
                 'deputy',
@@ -46,20 +48,20 @@ final class L1Builder implements ReportBuilder
                 'components' => fn ($query) => $query->active()->orderBy('name'),
                 'environments' => fn ($query) => $query->active(),
             ])
-            ->orderBy('name')
-            ->orderBy('id')
-            ->get();
+            ->get()
+            ->sortBy(fn (Version $version): string => $version->product->name."\0".$version->name."\0".str_pad((string) $version->id, 10, '0', STR_PAD_LEFT))
+            ->values();
 
         [$future, $versions] = $all->partition(fn (Version $version): bool => $version->isFuture());
 
         $content = new ReportContent(
-            product: sprintf('%s (%s)', $product->name, $product->code),
+            product: $product !== null ? sprintf('%s (%s)', $product->name, $product->code) : 'Tous les produits',
             client: $customer !== null ? sprintf('%s · %s', $customer->displayCode(), $customer->name) : 'Tous les clients',
         );
 
         return $content
-            ->set('applications.summary', $this->summary($versions, $future, $product->reference_version_id))
-            ->set('applications.table', $this->applications($versions, $product->name))
+            ->set('applications.summary', $this->summary($versions, $future))
+            ->set('applications.table', $this->applications($versions))
             ->set('deployments.table', $this->environments($versions))
             ->set('applications.constraints', $this->constraints($versions))
             ->set('applications.pending_verifications', $this->pendingVerifications($versions));
@@ -69,16 +71,18 @@ final class L1Builder implements ReportBuilder
      * @param  Collection<int, Version>  $versions
      * @param  Collection<int, Version>  $future
      */
-    private function summary(Collection $versions, Collection $future, ?int $referenceVersionId): TextSection
+    private function summary(Collection $versions, Collection $future): TextSection
     {
         $baselines = $versions->filter(fn (Version $version): bool => $version->isBaseline())->count();
         $repositories = $versions->sum(fn (Version $version): int => $version->repositories->count());
         $environments = $versions->sum(fn (Version $version): int => $version->environments->count());
-        $reference = $versions->firstWhere('id', $referenceVersionId);
+        $references = $versions->filter(fn (Version $version): bool => $version->product->reference_version_id === $version->id);
+        $products = $versions->pluck('product.name')->unique()->sort()->values();
 
         $section = (new TextSection)->paragraph(sprintf(
-            '%d application%s dans le périmètre (%d version%s client, %d version%s de base sans client), %d dépôt%s et %d environnement%s enregistrés.',
+            '%d application%s dans le périmètre, sur %d produit%s (%d version%s client, %d version%s de base sans client), %d dépôt%s et %d environnement%s enregistrés.',
             $versions->count(), $this->plural($versions->count()),
+            $products->count(), $this->plural($products->count()),
             $versions->count() - $baselines, $this->plural($versions->count() - $baselines),
             $baselines, $this->plural($baselines),
             $repositories, $this->plural($repositories),
@@ -90,8 +94,14 @@ final class L1Builder implements ReportBuilder
             $section->paragraph(sprintf('Dont %d application%s retirée%s, conservée%s pour l’historique.', $retired->count(), $this->plural($retired->count()), $this->plural($retired->count()), $this->plural($retired->count())));
         }
 
-        if ($reference !== null) {
-            $section->paragraph(sprintf('Version de référence du produit : %s · %s.', $reference->displayCode(), $reference->name));
+        if ($products->count() > 1) {
+            $section->paragraph('Par produit :')->bullets($versions->groupBy('product.name')->sortKeys()
+                ->map(fn (Collection $group, string $name): string => sprintf('%s : %d application%s', $name, $group->count(), $this->plural($group->count())))
+                ->values()->all());
+        }
+
+        if ($references->isNotEmpty()) {
+            $section->paragraph('Version de référence de chaque produit : '.$references->map(fn (Version $version): string => sprintf('%s · %s', $version->displayCode(), $version->name))->implode(', ').'.');
         }
 
         $pivots = $versions->filter(fn (Version $version): bool => $version->is_historical_pivot);
@@ -103,13 +113,13 @@ final class L1Builder implements ReportBuilder
             $section->paragraph('Hors inventaire de production (perspectives futures) : '.$future->map(fn (Version $version): string => $version->displayCode().' · '.$version->name)->implode(', ').'.');
         }
 
-        return $section->paragraph('Une application correspond à une version déployée du produit (implémentation client). Les identifiants APP-, CLI-, DEP- et ENV- sont stables d’un export à l’autre.');
+        return $section->paragraph('Une application correspond à une version déployée d’un produit (implémentation client). Les identifiants APP-, CLI-, DEP- et ENV- sont stables d’un export à l’autre.');
     }
 
     /**
      * @param  Collection<int, Version>  $versions
      */
-    private function applications(Collection $versions, string $productName): TableSection
+    private function applications(Collection $versions): TableSection
     {
         $table = (new TableSection('Applications'))
             ->column('application_id', 'Identifiant')
@@ -131,7 +141,7 @@ final class L1Builder implements ReportBuilder
                 'client_id' => $version->customer !== null
                     ? sprintf('%s · %s', $version->customer->displayCode(), $version->customer->name)
                     : 'Sans objet (version de base)',
-                'product' => $productName,
+                'product' => $version->product->name,
                 'status' => $version->status->label(),
                 // Stacks only: the technologies and their versions.
                 'backend' => VersionInventory::backend($version),

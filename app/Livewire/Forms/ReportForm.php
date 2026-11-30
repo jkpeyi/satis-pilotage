@@ -12,9 +12,10 @@ class ReportForm extends Form
 {
     public string $code = 'L1';
 
+    /** Empty for every product: allowed for L1 only, the inventory of the whole estate. */
     public string $product_id = '';
 
-    /** Empty for every customer of the product. */
+    /** Empty for every customer (of the product, when one is chosen). */
     public string $customer_id = '';
 
     /** Required for L4, which reports on one diagnostic campaign. */
@@ -41,10 +42,12 @@ class ReportForm extends Form
     {
         return [
             'code' => ['required', Rule::in(self::exportableCodes())],
-            'product_id' => ['required', 'integer', Rule::exists('products', 'id')],
+            'product_id' => [Rule::requiredIf(! $this->allowsAllProducts()), 'nullable', 'integer', Rule::exists('products', 'id')],
             'customer_id' => [
                 'nullable', 'integer',
-                Rule::exists('versions', 'customer_id')->where('product_id', $this->product_id)->whereNull('archived_at'),
+                Rule::exists('versions', 'customer_id')
+                    ->when($this->product_id !== '', fn ($rule) => $rule->where('product_id', $this->product_id))
+                    ->whereNull('archived_at'),
             ],
             'campaign_id' => [
                 Rule::requiredIf($this->code === 'L4'), 'nullable', 'integer',
@@ -63,13 +66,20 @@ class ReportForm extends Form
         ];
     }
 
+    /** L1 inventories every product unless one is chosen; the other deliverables are per product. */
+    public function allowsAllProducts(): bool
+    {
+        return $this->code === 'L1';
+    }
+
     /**
      * @return array<string, string>
      */
     protected function messages(): array
     {
         return [
-            'customer_id.exists' => 'Ce client n’a pas de version active de ce produit.',
+            'product_id.required' => 'Choisissez le produit : ce livrable se génère pour un produit.',
+            'customer_id.exists' => $this->product_id !== '' ? 'Ce client n’a pas de version active de ce produit.' : 'Ce client n’a pas de version active.',
             'campaign_id.required' => 'Choisissez la campagne de diagnostic : L4 porte sur un dépôt à un commit.',
             'strategy_id.required' => 'Choisissez la stratégie de refactoring à exporter.',
             'strategy_id.exists' => 'Cette stratégie n’appartient pas à ce produit.',
@@ -89,7 +99,10 @@ class ReportForm extends Form
             'scope' => match ($this->code) {
                 'L4' => new ReportScope((int) $this->product_id, null, (int) $this->campaign_id),
                 'L7' => new ReportScope((int) $this->product_id, null, null, (int) $this->strategy_id),
-                default => new ReportScope((int) $this->product_id, $this->customer_id !== '' ? (int) $this->customer_id : null),
+                default => new ReportScope(
+                    $this->product_id !== '' ? (int) $this->product_id : null,
+                    $this->customer_id !== '' ? (int) $this->customer_id : null,
+                ),
             },
         ];
     }

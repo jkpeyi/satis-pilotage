@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\DiagnosticCampaign;
 use App\Models\Product;
 use App\Models\RefactoringStrategy;
+use InvalidArgumentException;
 
 /**
  * Perimeter of a report: a product, optionally narrowed to one customer.
@@ -13,7 +14,8 @@ use App\Models\RefactoringStrategy;
 final readonly class ReportScope
 {
     public function __construct(
-        public int $productId,
+        // Null for every product (L1 only).
+        public ?int $productId,
         public ?int $customerId = null,
         // L4 is generated per diagnostic campaign (one repository at one commit).
         public ?int $campaignId = null,
@@ -27,7 +29,7 @@ final readonly class ReportScope
     public static function fromArray(array $values): self
     {
         return new self(
-            (int) $values['product_id'],
+            isset($values['product_id']) && $values['product_id'] !== '' ? (int) $values['product_id'] : null,
             isset($values['customer_id']) && $values['customer_id'] !== '' ? (int) $values['customer_id'] : null,
             isset($values['campaign_id']) && $values['campaign_id'] !== '' ? (int) $values['campaign_id'] : null,
             isset($values['strategy_id']) && $values['strategy_id'] !== '' ? (int) $values['strategy_id'] : null,
@@ -38,7 +40,7 @@ final readonly class ReportScope
      * The campaign appears only when set, so that the scopes (and version numbers) of the other
      * deliverables stay unchanged.
      *
-     * @return array{product_id: int, customer_id: ?int, campaign_id?: int, strategy_id?: int}
+     * @return array{product_id: ?int, customer_id: ?int, campaign_id?: int, strategy_id?: int}
      */
     public function toArray(): array
     {
@@ -52,9 +54,24 @@ final readonly class ReportScope
         return hash('sha256', (string) json_encode($this->toArray()));
     }
 
+    /**
+     * The product of a deliverable generated per product (every deliverable but L1).
+     */
     public function product(): Product
     {
+        if ($this->productId === null) {
+            throw new InvalidArgumentException('Ce livrable se génère pour un produit.');
+        }
+
         return Product::query()->findOrFail($this->productId);
+    }
+
+    /**
+     * The chosen product, or null for every product.
+     */
+    public function productOrNull(): ?Product
+    {
+        return $this->productId !== null ? Product::query()->find($this->productId) : null;
     }
 
     public function customer(): ?Customer
@@ -78,7 +95,7 @@ final readonly class ReportScope
         $campaign = $this->campaign();
         $strategy = $this->strategy();
 
-        return $this->product()->name.($customer !== null ? ' · '.$customer->name : '')
+        return ($this->productOrNull()->name ?? 'Tous les produits').($customer !== null ? ' · '.$customer->name : '')
             .($campaign !== null ? ' · '.$campaign->displayCode().' '.$campaign->repository->path.' @ '.$campaign->shortCommit() : '')
             .($strategy !== null ? ' · '.$strategy->displayCode().' '.$strategy->title : '');
     }
