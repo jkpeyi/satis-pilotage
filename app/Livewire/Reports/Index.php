@@ -33,9 +33,13 @@ class Index extends Component
     #[Url(except: false)]
     public bool $showDeleted = false;
 
-    public function mount(): void
+    /** L1 starts on every product; the other deliverables need one, preselected when the code changes. */
+    public function updatedFormCode(): void
     {
-        $this->form->product_id = (string) Product::query()->orderBy('name')->value('id');
+        if ($this->form->product_id === '' && ! $this->form->allowsAllProducts()) {
+            $this->form->product_id = (string) Product::query()->orderBy('name')->value('id');
+            $this->updatedFormProductId();
+        }
     }
 
     public function updatedFormProductId(): void
@@ -90,7 +94,8 @@ class Index extends Component
             'exportable' => ReportForm::exportableCodes(),
             'products' => Product::query()->orderBy('name')->pluck('name', 'id'),
             'customers' => Customer::query()
-                ->whereHas('versions', fn ($query) => $query->active()->where('product_id', $this->form->product_id))
+                ->whereHas('versions', fn ($query) => $query->active()
+                    ->when($this->form->product_id !== '', fn ($query) => $query->where('product_id', $this->form->product_id)))
                 ->orderBy('name')
                 ->pluck('name', 'id'),
             'campaigns' => DiagnosticCampaign::query()->active()

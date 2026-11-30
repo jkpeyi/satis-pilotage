@@ -11,7 +11,11 @@
                         </option>
                     @endforeach
                 </x-ui.select>
-                <x-ui.select label="Produit" wire:model.live="form.product_id" :options="$products" placeholder="Choisir un produit" required />
+                @if ($form->allowsAllProducts())
+                    <x-ui.select label="Produit" wire:model.live="form.product_id" :options="$products" placeholder="Tous les produits" hint="L1 couvre tout le patrimoine ; choisir un produit restreint l’inventaire." />
+                @else
+                    <x-ui.select label="Produit" wire:model.live="form.product_id" :options="$products" placeholder="Choisir un produit" required />
+                @endif
                 @if ($form->code === 'L7')
                     <x-ui.select label="Stratégie de refactoring" wire:model="form.strategy_id" :options="$strategies" placeholder="Choisir une stratégie" required hint="L7 reprend la stratégie telle qu’elle est rédigée, avec son statut de validation." />
                 @elseif ($form->code === 'L4')

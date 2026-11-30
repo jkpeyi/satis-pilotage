@@ -14,6 +14,7 @@ use App\Models\Repository;
 use App\Models\Technology;
 use App\Models\User;
 use App\Models\Version;
+use App\Reports\Builders\L1Builder;
 use App\Reports\ReportScope;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -201,3 +202,29 @@ it('caps long tables in the Word document and keeps every row in the XLSX annex'
 it('refuses a deliverable that is not exportable yet', function () {
     app(GenerateReport::class)->handle('L4', new ReportScope($this->product->id), $this->user);
 })->throws(InvalidArgumentException::class);
+
+it('inventories every product and every customer in L1 when no product is chosen', function () {
+    $macro = Product::factory()->create(['name' => 'Satis Macro bis']);
+    $assur = Product::factory()->create(['name' => 'Satis Assur bis']);
+    $first = Version::factory()->for($macro)->create(['name' => 'Macro Banque A']);
+    $second = Version::factory()->for($assur)->create(['name' => 'Assur Mutuelle B']);
+    $assur->update(['reference_version_id' => $second->id]);
+
+    $content = app(L1Builder::class)->build(new ReportScope(null));
+    $rows = collect($content->tables()['applications.table']->rows());
+
+    expect($content->product)->toBe('Tous les produits')
+        ->and($content->client)->toBe('Tous les clients')
+        ->and($rows->pluck('name'))->toContain('Macro Banque A', 'Assur Mutuelle B')
+        ->and($rows->firstWhere('name', 'Macro Banque A')['product'])->toBe('Satis Macro bis')
+        ->and($rows->firstWhere('name', 'Assur Mutuelle B')['product'])->toBe('Satis Assur bis')
+        // Ordered by product, then version.
+        ->and($rows->search(fn (array $row): bool => $row['name'] === 'Assur Mutuelle B'))
+        ->toBeLessThan($rows->search(fn (array $row): bool => $row['name'] === 'Macro Banque A'));
+
+    $summary = collect($content->sections()['applications.summary']->blocks())->pluck('text')->implode(' ');
+    expect($summary)->toContain('Par produit')->toContain($second->displayCode().' · Assur Mutuelle B');
+
+    $customerOnly = app(L1Builder::class)->build(new ReportScope(null, $first->customer_id));
+    expect(collect($customerOnly->tables()['applications.table']->rows())->pluck('name')->all())->toBe(['Macro Banque A']);
+});
