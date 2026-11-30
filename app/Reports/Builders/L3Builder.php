@@ -16,13 +16,23 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
- * L3 — Cartographie technique: components of each application (integrations are not tracked), the database
- * engines and the dependencies of the repositories, checked against the technologies referential.
- * A future perspective (Satis_SaaS) is left out. Everything is entered by hand while the GitLab
+ * L3 — Cartographie technique, for every product unless one is chosen. The document is laid out
+ * to be read at a glance: key figures, the technologies with their support status, then one
+ * block per application (its repositories and components). The full lists (components,
+ * databases, dependencies) are in the XLSX annex. Integrations are not tracked; a future
+ * perspective (Satis_SaaS) is left out. Everything is entered by hand while the GitLab
  * integration is disabled; nothing is guessed.
  */
 final class L3Builder implements ReportBuilder
 {
+    /** Order of the technologies table and of the points of attention: the most urgent first. */
+    private const STATUS_ORDER = [
+        'out_of_support' => 0,
+        'ending_soon' => 1,
+        'unknown' => 2,
+        'supported' => 3,
+    ];
+
     /** @var array<string, array{status: SupportStatus, label: string}> "laravel|9.52.16" => support */
     private array $supportCache = [];
 
@@ -30,60 +40,190 @@ final class L3Builder implements ReportBuilder
 
     public function build(ReportScope $scope): ReportContent
     {
-        $product = $scope->product();
+        $product = $scope->productOrNull();
         $customer = $scope->customer();
 
         $versions = Version::query()
             ->active()
             ->excludingFuture()
-            ->where('product_id', $product->id)
+            ->when($product !== null, fn ($query) => $query->where('product_id', $product?->id))
             ->when($customer !== null, fn ($query) => $query->where('customer_id', $customer?->id))
             ->with([
+                'product',
+                'customer',
                 'repositories' => fn ($query) => $query->active()->orderBy('path'),
                 'components' => fn ($query) => $query->active()->with('repository')->orderBy('type')->orderBy('name'),
             ])
-            ->orderBy('name')->orderBy('id')
-            ->get();
+            ->get()
+            ->sortBy(fn (Version $version): string => $version->product->name."\0".$version->name."\0".str_pad((string) $version->id, 10, '0', STR_PAD_LEFT))
+            ->values();
+
+        $technologies = $this->technologies($versions);
 
         $content = new ReportContent(
-            product: sprintf('%s (%s)', $product->name, $product->code),
+            product: $product !== null ? sprintf('%s (%s)', $product->name, $product->code) : 'Tous les produits',
             client: $customer !== null ? sprintf('%s · %s', $customer->displayCode(), $customer->name) : 'Tous les clients',
         );
 
         return $content
-            ->set('architecture.overview', $this->overview($versions))
-            ->set('components.table', $this->componentsTable($versions))
-            ->set('integrations.table', (new TextSection)->paragraph('Les API et intégrations ne sont pas suivies dans l’application : les flux entre composants et avec les systèmes externes sont à confirmer auprès des équipes techniques.'))
-            ->addPending('API et intégrations : non suivies dans l’application')
-            ->set('databases.table', $this->databasesTable($versions))
-            ->set('dependencies.table', $this->dependenciesTable($versions))
-            ->set('architecture.risks', $this->risks($versions));
+            ->set('overview.figures', $this->overview($versions, $technologies))
+            ->set('technologies.table', $this->technologiesTable($technologies))
+            ->set('applications.map', $this->applicationsMap($versions))
+            ->set('architecture.risks', $this->risks($versions, $technologies))
+            ->annex('components', $this->componentsTable($versions))
+            ->annex('databases', $this->databasesTable($versions))
+            ->annex('dependencies', $this->dependenciesTable($versions))
+            ->addPending('API et intégrations : non suivies dans l’application');
+    }
+
+    /**
+     * Every technology version in use, from the components and the repositories' stacks, with
+     * the applications using it. Keyed by lower-case name and version.
+     *
+     * @param  Collection<int, Version>  $versions
+     * @return Collection<string, array{name: string, version: ?string, status: ?SupportStatus, support: ?string, applications: list<string>}>
+     */
+    private function technologies(Collection $versions): Collection
+    {
+        /** @var array<string, array{name: string, version: ?string, status: ?SupportStatus, support: ?string, applications: list<string>}> $technologies */
+        $technologies = [];
+
+        $add = function (Version $version, ?string $name, ?string $technologyVersion) use (&$technologies): void {
+            $name = trim((string) $name);
+            if ($name === '') {
+                return;
+            }
+            $technologyVersion = trim((string) $technologyVersion) !== '' ? trim((string) $technologyVersion) : null;
+            $key = mb_strtolower($name).'|'.$technologyVersion;
+
+            if (! isset($technologies[$key])) {
+                $support = $this->supportOf($name, $technologyVersion);
+                $technologies[$key] = ['name' => $name, 'version' => $technologyVersion, 'status' => $support['status'] ?? null, 'support' => $support['label'] ?? null, 'applications' => []];
+            } elseif ($technologies[$key]['name'] === mb_strtolower($technologies[$key]['name']) && $name !== mb_strtolower($name)) {
+                // Prefer the spelling typed on a component (« Laravel ») to the stack key (« laravel »).
+                $technologies[$key]['name'] = $name;
+            }
+
+            if (! in_array($version->name, $technologies[$key]['applications'], true)) {
+                $technologies[$key]['applications'][] = $version->name;
+            }
+        };
+
+        foreach ($versions as $version) {
+            foreach ($version->components as $component) {
+                $add($version, $component->technology, $component->technology_version);
+            }
+            foreach ($version->repositories as $repository) {
+                foreach ($repository->stack ?? [] as $name => $dependencyVersion) {
+                    $add($version, (string) $name, $dependencyVersion);
+                }
+            }
+        }
+
+        return collect($technologies)->sortBy(fn (array $technology): string => sprintf(
+            '%d|%s|%s',
+            self::STATUS_ORDER[$technology['status']->value ?? 'unknown'],
+            mb_strtolower($technology['name']),
+            $technology['version'] ?? '',
+        ));
     }
 
     /**
      * @param  Collection<int, Version>  $versions
+     * @param  Collection<string, array{name: string, version: ?string, status: ?SupportStatus, support: ?string, applications: list<string>}>  $technologies
      */
-    private function overview(Collection $versions): TextSection
+    private function overview(Collection $versions, Collection $technologies): TextSection
     {
-        $components = $versions->flatMap(fn (Version $version): Collection => $version->components);
-        $byType = $components->countBy(fn (Component $component): string => $component->type->label())
-            ->map(fn (int $count, string $label): string => $label.' : '.$count)
-            ->values();
+        $count = fn (SupportStatus $status): int => $technologies->filter(fn (array $technology): bool => $technology['status'] === $status)->count();
 
-        $repositories = $versions->sum(fn (Version $version): int => $version->repositories->count());
+        return (new TextSection)
+            ->figures([
+                'Produits' => $versions->pluck('product_id')->unique()->count(),
+                'Applications' => $versions->count(),
+                'Dépôts' => $versions->sum(fn (Version $version): int => $version->repositories->count()),
+                'Composants' => $versions->sum(fn (Version $version): int => $version->components->count()),
+                'Hors support' => $count(SupportStatus::OutOfSupport),
+                'Fin < 6 mois' => $count(SupportStatus::EndingSoon),
+            ])
+            ->note('Données saisies dans Satis Pilotage (intégration GitLab non activée). Les API et intégrations ne sont pas suivies. Listes complètes dans l’annexe XLSX.');
+    }
 
-        $section = (new TextSection)->paragraph(sprintf(
-            '%d application%s, %d dépôt%s et %d composant%s dans le périmètre.',
-            $versions->count(), $this->plural($versions->count()),
-            $repositories, $this->plural($repositories),
-            $components->count(), $this->plural($components->count()),
-        ));
+    /**
+     * @param  Collection<string, array{name: string, version: ?string, status: ?SupportStatus, support: ?string, applications: list<string>}>  $technologies
+     */
+    private function technologiesTable(Collection $technologies): TableSection
+    {
+        $table = (new TableSection('Technologies'))
+            ->column('technology', 'Technologie')
+            ->column('version', 'Version')
+            ->column('support', 'Support', required: false)
+            ->column('applications', 'Utilisée par');
 
-        if ($byType->isNotEmpty()) {
-            $section->paragraph('Composants par type :')->bullets($byType->all());
+        foreach ($technologies as $technology) {
+            $applications = $technology['applications'];
+            $table->row([
+                'technology' => $technology['name'],
+                'version' => $technology['version'],
+                'support' => $technology['support'],
+                'applications' => count($applications) > 4
+                    ? implode(', ', array_slice($applications, 0, 3)).sprintf(' et %d autres', count($applications) - 3)
+                    : implode(', ', $applications),
+            ], $technology['status'] !== null ? ['support' => $this->tone($technology['status'])] : []);
         }
 
-        return $section->paragraph('Source des données : saisie manuelle dans Satis Pilotage. L’intégration GitLab n’étant pas activée, les versions et les dépendances ne sont pas relues automatiquement dans les dépôts.');
+        return $table;
+    }
+
+    /**
+     * One block per application, grouped by product: identifiers, repositories, components.
+     *
+     * @param  Collection<int, Version>  $versions
+     */
+    private function applicationsMap(Collection $versions): TextSection
+    {
+        $section = new TextSection;
+
+        foreach ($versions->groupBy('product_id') as $productVersions) {
+            $section->heading($productVersions->first()->product->name, 2);
+
+            foreach ($productVersions as $version) {
+                $section->heading($version->name, 3)->note(implode(' · ', [
+                    $version->displayCode(),
+                    $version->customer !== null ? $version->customer->name : 'Version de base (sans client)',
+                    $version->status->label(),
+                ]));
+
+                $section->links('Dépôts :', $version->repositories->pluck('web_url')->filter()->values()->all());
+
+                if ($version->components->isEmpty()) {
+                    $section->note('Architecture non décrite : aucun composant enregistré.');
+
+                    continue;
+                }
+
+                $table = (new TableSection('Composants · '.$version->name))
+                    ->column('name', 'Composant')
+                    ->column('type', 'Type')
+                    ->column('technology', 'Technologie')
+                    ->column('version', 'Version')
+                    ->column('support', 'Support', required: false);
+
+                foreach ($version->components as $component) {
+                    $support = $this->supportOf($component->technology, $component->technology_version);
+                    $table->row([
+                        'name' => $component->name,
+                        'type' => $component->type->label(),
+                        'technology' => $component->technology,
+                        'version' => $component->technology_version,
+                        'support' => $support !== null ? $support['status']->label() : null,
+                    ], $support !== null ? ['support' => $this->tone($support['status'])] : []);
+                }
+
+                $section->table($table);
+            }
+        }
+
+        return $section->isEmpty() ? $section->paragraph('Aucune application dans ce périmètre.') : $section;
     }
 
     /**
@@ -93,6 +233,7 @@ final class L3Builder implements ReportBuilder
     {
         $table = (new TableSection('Composants'))
             ->column('component_id', 'Identifiant')
+            ->column('product', 'Produit')
             ->column('application_id', 'Application')
             ->column('name', 'Composant')
             ->column('component_type', 'Type')
@@ -105,7 +246,8 @@ final class L3Builder implements ReportBuilder
             foreach ($version->components as $component) {
                 $table->row([
                     'component_id' => $component->displayCode(),
-                    'application_id' => $version->displayCode(),
+                    'product' => $version->product->name,
+                    'application_id' => $version->displayCode().' · '.$version->name,
                     'name' => $component->name,
                     'component_type' => $component->type->label(),
                     'repository_id' => $component->repository !== null ? $component->repository->displayCode().' · '.$component->repository->path : null,
@@ -127,6 +269,7 @@ final class L3Builder implements ReportBuilder
     private function databasesTable(Collection $versions): TableSection
     {
         $table = (new TableSection('Bases de données'))
+            ->column('product', 'Produit')
             ->column('application_id', 'Application')
             ->column('source', 'Relevé sur')
             ->column('database_engine', 'Moteur')
@@ -136,7 +279,8 @@ final class L3Builder implements ReportBuilder
         foreach ($versions as $version) {
             foreach ($version->components->filter(fn (Component $component): bool => $component->type === ComponentType::Database) as $component) {
                 $table->row([
-                    'application_id' => $version->displayCode(),
+                    'product' => $version->product->name,
+                    'application_id' => $version->displayCode().' · '.$version->name,
                     'source' => $component->displayCode().' · '.$component->name,
                     'database_engine' => $component->technology,
                     'database_version' => $component->technology_version,
@@ -154,6 +298,7 @@ final class L3Builder implements ReportBuilder
     private function dependenciesTable(Collection $versions): TableSection
     {
         $table = (new TableSection('Dépendances'))
+            ->column('product', 'Produit')
             ->column('application_id', 'Application')
             ->column('repository_id', 'Dépôt')
             ->column('dependency_name', 'Dépendance')
@@ -165,7 +310,8 @@ final class L3Builder implements ReportBuilder
             foreach ($version->repositories as $repository) {
                 foreach ($this->resolveStackSupport->handle($repository->stack ?? []) as $name => $support) {
                     $table->row([
-                        'application_id' => $version->displayCode(),
+                        'product' => $version->product->name,
+                        'application_id' => $version->displayCode().' · '.$version->name,
                         'repository_id' => $repository->displayCode().' · '.$repository->path,
                         'dependency_name' => $name,
                         'dependency_version' => $support['version'],
@@ -180,45 +326,54 @@ final class L3Builder implements ReportBuilder
     }
 
     /**
+     * Short points of attention: technologies to act on, applications without architecture.
+     *
      * @param  Collection<int, Version>  $versions
+     * @param  Collection<string, array{name: string, version: ?string, status: ?SupportStatus, support: ?string, applications: list<string>}>  $technologies
      */
-    private function risks(Collection $versions): TextSection
+    private function risks(Collection $versions, Collection $technologies): TextSection
     {
-        $obsolete = [];
-        $note = function (string $where, ?string $name, ?string $version) use (&$obsolete): void {
-            $support = $this->supportOf($name, $version);
-            if ($support !== null && in_array($support['status'], [SupportStatus::OutOfSupport, SupportStatus::EndingSoon], true)) {
-                $obsolete[] = sprintf('%s : %s %s — %s.', $where, $name, $version, mb_strtolower($support['label']));
-            }
-        };
-
-        foreach ($versions as $version) {
-            foreach ($version->repositories as $repository) {
-                foreach ($repository->stack ?? [] as $name => $dependencyVersion) {
-                    $note($version->displayCode().' · '.$repository->path, $name, $dependencyVersion);
-                }
-            }
-            foreach ($version->components as $component) {
-                $note($version->displayCode().' · '.$component->name, $component->technology, $component->technology_version);
-            }
-        }
+        $items = $technologies
+            ->filter(fn (array $technology): bool => in_array($technology['status'], [SupportStatus::OutOfSupport, SupportStatus::EndingSoon], true))
+            ->map(fn (array $technology): string => sprintf(
+                '%s %s — %s · %s',
+                $technology['name'], $technology['version'], mb_strtolower((string) $technology['support']),
+                implode(', ', $technology['applications']),
+            ))
+            ->values()->all();
 
         $withoutComponents = $versions->filter(fn (Version $version): bool => $version->components->isEmpty());
-
-        $section = new TextSection;
-        $section->paragraph('Risques relevés :');
-        $risks = array_values(array_unique($obsolete));
         if ($withoutComponents->isNotEmpty()) {
-            $risks[] = 'Architecture non décrite pour : '.$withoutComponents->map(fn (Version $version): string => $version->displayCode().' · '.$version->name)->implode(', ').'.';
+            $items[] = 'Architecture non décrite : '.$withoutComponents->pluck('name')->implode(', ');
         }
-        $risks === [] ? $section->paragraph('Aucun risque relevé sur les données saisies.') : $section->bullets($risks);
 
-        return $section
-            ->paragraph('Hypothèses :')
-            ->bullets([
-                'Les versions et dépendances sont celles saisies dans l’application ; elles seront vérifiées automatiquement si l’intégration GitLab est activée.',
-                'La compatibilité s’appuie sur les dates de fin de support du référentiel des technologies ; un cycle absent du référentiel est indiqué « Inconnu ».',
-            ]);
+        $withoutRepository = $versions->filter(fn (Version $version): bool => $version->repositories->isEmpty());
+        if ($withoutRepository->isNotEmpty()) {
+            $items[] = 'Aucun dépôt enregistré : '.$withoutRepository->pluck('name')->implode(', ');
+        }
+
+        $unknown = $technologies->filter(fn (array $technology): bool => $technology['status'] === SupportStatus::Unknown)->count();
+
+        $section = $items === []
+            ? (new TextSection)->paragraph('Aucun point d’attention sur les données saisies.')
+            : (new TextSection)->bullets($items);
+
+        return $unknown > 0
+            ? $section->note(sprintf('%d version%s de technologie sans date de fin de support dans le référentiel (« Inconnu »).', $unknown, $this->plural($unknown)))
+            : $section;
+    }
+
+    /**
+     * @return 'success'|'warning'|'danger'|'neutral'
+     */
+    private function tone(SupportStatus $status): string
+    {
+        return match ($status) {
+            SupportStatus::Supported => 'success',
+            SupportStatus::EndingSoon => 'warning',
+            SupportStatus::OutOfSupport => 'danger',
+            SupportStatus::Unknown => 'neutral',
+        };
     }
 
     private function support(?string $name, ?string $version): ?string

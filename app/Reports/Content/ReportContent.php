@@ -14,6 +14,9 @@ final class ReportContent
     /** @var array<string, list<array{caption: string, png: string, width_cm: float}>> images shown after a variable's content */
     private array $figures = [];
 
+    /** @var array<string, TableSection> full lists written in the XLSX annex only (the document shows them laid out) */
+    private array $annexes = [];
+
     /** @var list<string> narrative parts the application does not hold, listed in « Validation et réserves » */
     private array $pending = [];
 
@@ -42,6 +45,35 @@ final class ReportContent
         $this->sections[$variable] = $section;
 
         return $this;
+    }
+
+    /**
+     * A table written in the XLSX annex only: the full list behind a laid-out section. Its
+     * required cells count in completeness and in the pending items.
+     */
+    public function annex(string $key, TableSection $table): self
+    {
+        $this->annexes[$key] = $table;
+
+        return $this;
+    }
+
+    /**
+     * @return array<string, TableSection>
+     */
+    public function annexTables(): array
+    {
+        return $this->annexes;
+    }
+
+    /**
+     * Every table of the export: the document's, then the annex-only ones.
+     *
+     * @return list<TableSection>
+     */
+    public function exportedTables(): array
+    {
+        return [...array_values($this->tables()), ...array_values($this->annexes)];
     }
 
     /**
@@ -85,7 +117,7 @@ final class ReportContent
     {
         $filled = 0;
         $total = 0;
-        foreach ($this->tables() as $table) {
+        foreach ($this->exportedTables() as $table) {
             $stats = $table->completeness();
             $filled += $stats['filled'];
             $total += $stats['total'];
@@ -102,7 +134,7 @@ final class ReportContent
     public function pendingItems(): array
     {
         $items = $this->pending;
-        foreach ($this->tables() as $table) {
+        foreach ($this->exportedTables() as $table) {
             foreach ($table->completeness()['missing'] as $label => $count) {
                 $items[] = sprintf('%s — %s : %d valeur%s à confirmer', $table->title, $label, $count, $count > 1 ? 's' : '');
             }
@@ -113,7 +145,7 @@ final class ReportContent
 
     public function missingCount(): int
     {
-        return array_sum(array_map(fn (TableSection $table): int => array_sum($table->completeness()['missing']), $this->tables()));
+        return array_sum(array_map(fn (TableSection $table): int => array_sum($table->completeness()['missing']), $this->exportedTables()));
     }
 
     /**
@@ -126,8 +158,8 @@ final class ReportContent
         $sections = [];
         foreach ($this->sections as $variable => $section) {
             $sections[$variable] = $section instanceof TableSection
-                ? ['type' => 'table', 'title' => $section->title, 'columns' => $section->columns(), 'rows' => $section->rows()]
-                : ['type' => 'text', 'blocks' => $section->blocks()];
+                ? ['type' => 'table', ...$section->toSnapshot()]
+                : ['type' => 'text', 'blocks' => $section->toSnapshot()];
         }
 
         // Images derive from the data above: only their captions are part of the snapshot.
@@ -141,6 +173,7 @@ final class ReportContent
             'sections' => $sections,
             ...($this->pending !== [] ? ['pending' => $this->pending] : []),
             ...($figures !== [] ? ['figures' => $figures] : []),
+            ...($this->annexes !== [] ? ['annex' => array_map(fn (TableSection $table): array => $table->toSnapshot(), $this->annexes)] : []),
         ];
     }
 }

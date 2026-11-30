@@ -12,7 +12,7 @@
                     @endforeach
                 </x-ui.select>
                 @if ($form->allowsAllProducts())
-                    <x-ui.select label="Produit" wire:model.live="form.product_id" :options="$products" placeholder="Tous les produits" hint="L1 couvre tout le patrimoine ; choisir un produit restreint l’inventaire." />
+                    <x-ui.select label="Produit" wire:model.live="form.product_id" :options="$products" placeholder="Tous les produits" hint="Ce livrable couvre tous les produits ; en choisir un restreint le périmètre." />
                 @else
                     <x-ui.select label="Produit" wire:model.live="form.product_id" :options="$products" placeholder="Choisir un produit" required />
                 @endif
