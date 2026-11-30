@@ -1,7 +1,6 @@
 <?php
 
 use App\Actions\Referential\SaveRepository;
-use App\Enums\RepositoryRole;
 use App\Models\Repository;
 use App\Models\Version;
 
@@ -11,7 +10,7 @@ it('normalizes the manually entered stack and branches', function () {
     $repository = app(SaveRepository::class)->handle([
         'version_id' => $version->id,
         'web_url' => ' https://gitlab.example.test/satis/macro-api/ ',
-        'role' => RepositoryRole::Backend,
+
         'production_branch' => 'main',
         'active_branches' => ['main', ' develop', '', 'main'],
         'stack' => ['PHP ' => '8.1.27', 'Laravel' => ' 9.52.16 ', 'react' => '', '' => '1.0'],

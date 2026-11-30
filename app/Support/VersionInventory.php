@@ -3,28 +3,32 @@
 namespace App\Support;
 
 use App\Enums\ComponentType;
-use App\Enums\RepositoryRole;
 use App\Models\Component;
 use App\Models\Repository;
 use App\Models\Version;
 
 /**
- * The applications inventory columns of a version, shared by the versions list and L1: stacks
- * by role, database engines and repository URLs. Expects repositories and components loaded.
+ * The applications inventory columns of a version, shared by the versions list and L1: back-end,
+ * front-end and database technologies from its components, and its repository URLs. Expects
+ * repositories and components loaded.
  */
 final class VersionInventory
 {
     /**
-     * Technologies and versions of the version's repositories with this role, e.g.
-     * "laravel 9.52.16, php 8.1.27"; empty when none is entered.
+     * Back-end technologies with their versions, from the API, batch and worker components, e.g.
+     * "Laravel 9.52.16"; empty when none is entered.
      */
-    public static function stack(Version $version, RepositoryRole $role): string
+    public static function backend(Version $version): string
     {
-        return $version->repositories
-            ->filter(fn (Repository $repository): bool => $repository->archived_at === null && $repository->role === $role)
-            ->flatMap(fn (Repository $repository): array => collect($repository->stack ?? [])
-                ->map(fn (string $technologyVersion, string $technology): string => $technology.' '.$technologyVersion)->values()->all())
-            ->unique()->sort()->implode(', ');
+        return self::technologies($version, [ComponentType::Api, ComponentType::Batch, ComponentType::Worker]);
+    }
+
+    /**
+     * Front-end technologies with their versions, from the web and mobile application components.
+     */
+    public static function frontend(Version $version): string
+    {
+        return self::technologies($version, [ComponentType::Web, ComponentType::Mobile]);
     }
 
     /**
@@ -32,10 +36,18 @@ final class VersionInventory
      */
     public static function databases(Version $version): string
     {
+        return self::technologies($version, [ComponentType::Database]);
+    }
+
+    /**
+     * @param  list<ComponentType>  $types
+     */
+    private static function technologies(Version $version, array $types): string
+    {
         return $version->components
-            ->filter(fn (Component $component): bool => $component->archived_at === null && $component->type === ComponentType::Database)
+            ->filter(fn (Component $component): bool => $component->archived_at === null && in_array($component->type, $types, true))
             ->map(fn (Component $component): ?string => $component->technologyLabel())
-            ->filter()->unique()->implode(', ');
+            ->filter()->unique()->sort()->implode(', ');
     }
 
     /**

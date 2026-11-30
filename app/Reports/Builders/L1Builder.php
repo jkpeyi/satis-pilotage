@@ -3,9 +3,7 @@
 namespace App\Reports\Builders;
 
 use App\Actions\Referential\ResolveStackSupport;
-use App\Enums\ComponentType;
 use App\Enums\EnvironmentType;
-use App\Enums\RepositoryRole;
 use App\Enums\SupportStatus;
 use App\Enums\VerificationStatus;
 use App\Enums\VersionStatus;
@@ -45,7 +43,7 @@ final class L1Builder implements ReportBuilder
                 'technicalOwner',
                 'deputy',
                 'repositories' => fn ($query) => $query->active()->orderBy('path'),
-                'components' => fn ($query) => $query->active()->where('type', ComponentType::Database->value)->orderBy('name'),
+                'components' => fn ($query) => $query->active()->orderBy('name'),
                 'environments' => fn ($query) => $query->active(),
             ])
             ->orderBy('name')
@@ -136,8 +134,8 @@ final class L1Builder implements ReportBuilder
                 'product' => $productName,
                 'status' => $version->status->label(),
                 // Stacks only: the technologies and their versions.
-                'backend' => VersionInventory::stack($version, RepositoryRole::Backend),
-                'frontend' => VersionInventory::stack($version, RepositoryRole::Frontend),
+                'backend' => VersionInventory::backend($version),
+                'frontend' => VersionInventory::frontend($version),
                 'database_engine' => VersionInventory::databases($version),
                 'repository_url' => implode("\n", VersionInventory::repositoryUrls($version)),
                 'technical_owner' => $version->technicalOwner?->name,
@@ -255,8 +253,12 @@ final class L1Builder implements ReportBuilder
                 $items[] = $label.' : stack non renseignée pour '.$withoutStack->map(fn (Repository $repository): string => $repository->displayCode())->implode(', ').'.';
             }
 
-            if ($version->components->isEmpty()) {
-                $items[] = $label.' : base de données non renseignée (composant « base de données » dans l’architecture).';
+            if (VersionInventory::backend($version) === '' && VersionInventory::frontend($version) === '') {
+                $items[] = $label.' : technologies non renseignées (composants API, web ou mobile de la fiche version).';
+            }
+
+            if (VersionInventory::databases($version) === '') {
+                $items[] = $label.' : base de données non renseignée (composant « base de données » de la fiche version).';
             }
         }
 

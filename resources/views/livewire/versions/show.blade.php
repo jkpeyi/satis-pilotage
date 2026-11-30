@@ -57,7 +57,6 @@
                 <x-ui.table>
                     <x-slot:head>
                         <th>Dépôt</th>
-                        <th>Rôle</th>
                         <th>Branches</th>
                         <th>Stack</th>
                         <th></th>
@@ -72,7 +71,6 @@
                                 @endif
                                 @if ($repository->isArchived()) <x-ui.badge>Archivé</x-ui.badge> @endif
                             </td>
-                            <td>{{ $repository->role->label() }}</td>
                             <td class="text-xs">
                                 <span class="font-medium">prod :</span> <span class="font-mono">{{ $repository->production_branch }}</span>
                                 @if ($repository->active_branches)
@@ -117,10 +115,7 @@
         <form wire:submit="saveRepository" class="space-y-4">
             <x-ui.input label="URL GitLab" type="url" wire:model="repositoryForm.web_url" required class="font-mono"
                 placeholder="https://gitlab.satisworld.com/satis/macro-banque-x-api" hint="Adresse complète du projet. Son chemin (ex. satis/macro-banque-x-api) sert de nom au dépôt." />
-            <div class="grid gap-4 sm:grid-cols-2">
-                <x-ui.select label="Rôle" wire:model="repositoryForm.role" :options="$roles" required />
-                <x-ui.input label="Branche de production" wire:model="repositoryForm.production_branch" required class="font-mono" />
-            </div>
+            <x-ui.input label="Branche de production" wire:model="repositoryForm.production_branch" required class="font-mono" />
             <x-ui.input label="Branches actives" wire:model="repositoryForm.active_branches" hint="Séparées par des virgules." class="font-mono" />
 
             <fieldset class="space-y-2">

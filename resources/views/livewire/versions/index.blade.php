@@ -55,8 +55,8 @@
                     <td>{{ $version->customer?->name ?? 'Socle' }}</td>
                     <td>{{ $version->product->name }}</td>
                     <td class="whitespace-nowrap">{{ $version->status->label() }}</td>
-                    <td class="text-xs">{{ \App\Support\VersionInventory::stack($version, \App\Enums\RepositoryRole::Backend) ?: '—' }}</td>
-                    <td class="text-xs">{{ \App\Support\VersionInventory::stack($version, \App\Enums\RepositoryRole::Frontend) ?: '—' }}</td>
+                    <td class="text-xs">{{ \App\Support\VersionInventory::backend($version) ?: '—' }}</td>
+                    <td class="text-xs">{{ \App\Support\VersionInventory::frontend($version) ?: '—' }}</td>
                     <td class="text-xs">{{ \App\Support\VersionInventory::databases($version) ?: '—' }}</td>
                     <td class="text-xs">
                         @forelse (\App\Support\VersionInventory::repositoryUrls($version) as $url)

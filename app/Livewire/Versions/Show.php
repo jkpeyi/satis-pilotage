@@ -9,7 +9,6 @@ use App\Actions\Referential\SaveEnvironment;
 use App\Actions\Referential\SaveRepository;
 use App\Actions\Referential\SetReferenceVersion;
 use App\Enums\EnvironmentType;
-use App\Enums\RepositoryRole;
 use App\Livewire\Forms\EnvironmentForm;
 use App\Livewire\Forms\RepositoryForm;
 use App\Models\Repository;
@@ -128,7 +127,7 @@ class Show extends Component
 
         $repositories = $this->version->repositories()
             ->when(! $this->showArchivedItems, fn ($query) => $query->whereNull('archived_at'))
-            ->orderBy('role')->orderBy('path')
+            ->orderBy('path')
             ->get();
 
         return view('livewire.versions.show', [
@@ -141,7 +140,6 @@ class Show extends Component
             'stackSupport' => $repositories->mapWithKeys(fn (Repository $repository): array => [
                 $repository->id => $resolveStackSupport->handle($repository->stack ?? []),
             ]),
-            'roles' => collect(RepositoryRole::cases())->mapWithKeys(fn (RepositoryRole $role) => [$role->value => $role->label()]),
         ])->title($this->version->name);
     }
 }
