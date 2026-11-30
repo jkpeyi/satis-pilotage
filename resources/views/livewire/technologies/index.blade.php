@@ -53,7 +53,7 @@
         <form wire:submit="save" class="space-y-4">
             <div class="grid gap-4 sm:grid-cols-2">
                 <x-ui.input label="Composant" wire:model="form.componentName" required placeholder="php, laravel, react, node, mysql…" class="font-mono" />
-                <x-ui.input label="Cycle" wire:model="form.cycle" required placeholder="8.1" class="font-mono" hint="Une version correspond au cycle le plus long par lequel elle commence : 9.52.16 → 9." />
+                <x-ui.input label="Cycle" wire:model="form.cycle" required placeholder="8.1" class="font-mono" hint="Une version correspond au cycle le plus long par lequel elle commence : 9.52.16 → 9. Lettres admises à la fin : 19c couvre 19c et 19.3.0." />
             </div>
             <x-ui.input label="Fin de support" type="date" wire:model="form.end_of_support" />
             <div class="flex gap-2 pt-2">

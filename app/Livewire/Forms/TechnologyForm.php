@@ -34,13 +34,21 @@ class TechnologyForm extends Form
         return [
             'componentName' => ['required', 'string', 'max:64'],
             'cycle' => [
-                'required', 'string', 'max:32', 'regex:/^[0-9][0-9.]*$/',
+                'required', 'string', 'max:32', 'regex:/^[0-9][0-9.]*[a-zA-Z]{0,3}$/',
                 Rule::unique('technologies', 'cycle')
                     ->where('component', strtolower(trim($this->componentName)))
                     ->ignore($this->technology),
             ],
             'end_of_support' => ['nullable', 'date'],
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function messages(): array
+    {
+        return ['cycle.regex' => 'Un cycle commence par un chiffre, avec éventuellement des lettres à la fin : 8.1, 9, 19c.'];
     }
 
     /**
@@ -60,7 +68,7 @@ class TechnologyForm extends Form
 
         return [
             'component' => $this->componentName,
-            'cycle' => $this->cycle,
+            'cycle' => strtolower(trim($this->cycle)),
             'end_of_support' => $this->end_of_support !== '' ? $this->end_of_support : null,
         ];
     }
