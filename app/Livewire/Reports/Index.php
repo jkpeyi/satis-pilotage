@@ -33,11 +33,15 @@ class Index extends Component
     #[Url(except: false)]
     public bool $showDeleted = false;
 
-    /** L1 starts on every product; the other deliverables need one, preselected when the code changes. */
+    /** L1 and L3 start on every product; the other deliverables need one, preselected when the code changes. */
     public function updatedFormCode(): void
     {
-        if ($this->form->product_id === '' && ! $this->form->allowsAllProducts()) {
-            $this->form->product_id = (string) Product::query()->orderBy('name')->value('id');
+        $productId = $this->form->allowsAllProducts()
+            ? ''
+            : ($this->form->product_id !== '' ? $this->form->product_id : (string) Product::query()->orderBy('name')->value('id'));
+
+        if ($productId !== $this->form->product_id) {
+            $this->form->product_id = $productId;
             $this->updatedFormProductId();
         }
     }

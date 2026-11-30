@@ -14,6 +14,9 @@ final class TableSection
     /** @var list<array<string, string|null>> */
     private array $rows = [];
 
+    /** @var array<int, array<string, string>> row index => column key => tone (success, warning, danger, neutral) */
+    private array $tones = [];
+
     public function __construct(public readonly string $title) {}
 
     /**
@@ -29,10 +32,17 @@ final class TableSection
     }
 
     /**
+     * Tones colour a cell in the document (e.g. the support status); they derive from the values.
+     *
      * @param  array<string, string|int|float|null>  $values
+     * @param  array<string, 'success'|'warning'|'danger'|'neutral'>  $tones
      */
-    public function row(array $values): self
+    public function row(array $values, array $tones = []): self
     {
+        if ($tones !== []) {
+            $this->tones[count($this->rows)] = $tones;
+        }
+
         $row = [];
         foreach ($this->columns as $column) {
             $value = $values[$column['key']] ?? null;
@@ -65,6 +75,19 @@ final class TableSection
     public function rows(): array
     {
         return $this->rows;
+    }
+
+    public function tone(int $row, string $key): ?string
+    {
+        return $this->tones[$row][$key] ?? null;
+    }
+
+    /**
+     * @return array{title: string, columns: list<array{key: string, label: string, required: bool, in_document: bool, link?: bool}>, rows: list<array<string, string|null>>}
+     */
+    public function toSnapshot(): array
+    {
+        return ['title' => $this->title, 'columns' => $this->columns, 'rows' => $this->rows];
     }
 
     /**

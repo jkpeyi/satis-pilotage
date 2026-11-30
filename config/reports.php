@@ -24,7 +24,7 @@ return [
     'deliverables' => [
         'L1' => ['title' => 'Cartographie du patrimoine applicatif', 'template' => 'L1.docx', 'template_version' => '1.0', 'builder' => L1Builder::class],
         'L2' => ['title' => 'Référentiel fonctionnel consolidé', 'template' => 'L2.docx', 'template_version' => '1.0', 'builder' => L2Builder::class],
-        'L3' => ['title' => 'Cartographie technique', 'template' => 'L3.docx', 'template_version' => '1.0', 'builder' => L3Builder::class],
+        'L3' => ['title' => 'Cartographie technique', 'template' => 'L3.docx', 'template_version' => '2.0', 'builder' => L3Builder::class],
         'L4' => ['title' => 'Rapport de diagnostic par dépôt', 'template' => 'L4.docx', 'template_version' => '1.0', 'builder' => L4Builder::class],
         'L5' => ['title' => 'Registre consolidé de dette technique', 'template' => 'L5.docx', 'template_version' => '1.0', 'builder' => L5Builder::class],
         'L6' => ['title' => 'Tableau de bord DTI', 'template' => 'L6.docx', 'template_version' => '1.0', 'builder' => L6Builder::class],

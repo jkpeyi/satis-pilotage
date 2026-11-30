@@ -24,7 +24,7 @@ final class XlsxAnnexRenderer
 
         $missing = (string) config('reports.missing_value');
 
-        foreach ($content->tables() as $table) {
+        foreach ($content->exportedTables() as $table) {
             $rows = [];
             foreach ($table->rows() as $row) {
                 $values = [];

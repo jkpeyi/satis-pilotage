@@ -35,45 +35,75 @@ beforeEach(function () {
     $this->generate = fn (): ReportGeneration => app(GenerateReport::class)->handle('L3', new ReportScope($this->product->id), $this->user);
 });
 
-it('maps components, databases and dependencies, without integrations nor the future perspective', function () {
+it('maps the technologies with their support, the applications and the annex lists, without the future perspective', function () {
     $generation = ($this->generate)();
-    $sections = json_decode($generation->snapshot, true)['sections'];
+    $snapshot = json_decode($generation->snapshot, true);
+    $sections = $snapshot['sections'];
 
-    expect(array_column($sections['components.table']['rows'], 'name'))->toBe(['API métier', 'Front', 'Base principale'])
-        ->and($sections['components.table']['rows'][0])->toMatchArray([
-            'component_id' => $this->api->displayCode(),
-            'application_id' => $this->version->displayCode(),
-            'component_type' => 'API / backend',
-            'repository_id' => $this->repository->displayCode().' · satis/api',
-            'technology' => 'Laravel',
-            'version' => '12.1.0',
-            'note' => null,
-        ])
-        ->and($sections['components.table']['rows'][1]['repository_id'])->toBeNull()
-        ->and(json_encode($sections['integrations.table'], JSON_UNESCAPED_UNICODE))->toContain('ne sont pas suivies dans l’application')
-        ->and(json_decode($generation->snapshot, true)['pending'])->toBe(['API et intégrations : non suivies dans l’application'])
-        ->and($sections['databases.table']['rows'][0])->toMatchArray(['database_engine' => 'MySQL', 'database_version' => '5.7', 'support' => 'Hors support (fin : 31/10/2023)'])
-        ->and(collect($sections['dependencies.table']['rows'])->firstWhere('dependency_name', 'php'))->toMatchArray([
-            'dependency_version' => '7.4.33',
-            'support' => 'Hors support (fin : 28/11/2022)',
-            'evidence_url' => 'https://gitlab.example.test/satis/api',
-        ]);
+    // Technologies: components and stacks together, the most urgent first.
+    $technologies = collect($sections['technologies.table']['rows']);
+    expect($technologies->pluck('technology')->all())->toBe(['MySQL', 'php', 'React', 'Laravel'])
+        ->and($technologies->first())->toMatchArray(['version' => '5.7', 'support' => 'Hors support (fin : 31/10/2023)', 'applications' => 'Macro Alpha'])
+        ->and($technologies->firstWhere('technology', 'Laravel'))->toMatchArray(['version' => '12.1.0', 'support' => 'Supporté (fin : 24/02/2099)'])
+        ->and($technologies->firstWhere('technology', 'React')['support'])->toBe('Inconnu');
+
+    $figures = collect($sections['overview.figures']['blocks'])->firstWhere('type', 'figures')['items'];
+    expect($figures)->toBe(['Produits' => '1', 'Applications' => '1', 'Dépôts' => '1', 'Composants' => '3', 'Hors support' => '2', 'Fin < 6 mois' => '0']);
+
+    // One block per application: heading, identifiers, repositories, components.
+    $map = collect($sections['applications.map']['blocks']);
+    expect($map->where('type', 'h2')->pluck('text')->all())->toBe(['Satis Macro'])
+        ->and($map->where('type', 'h3')->pluck('text')->all())->toBe(['Macro Alpha'])
+        ->and($map->firstWhere('type', 'links')['urls'])->toBe(['https://gitlab.example.test/satis/api'])
+        ->and(array_column($map->firstWhere('type', 'table')['rows'], 'name'))->toBe(['API métier', 'Front', 'Base principale'])
+        ->and(json_encode($sections, JSON_UNESCAPED_UNICODE))->not->toContain('Portail SaaS')->not->toContain('Satis_SaaS');
+
+    // Full lists in the XLSX annex.
+    expect($snapshot['annex']['components']['rows'][0])->toMatchArray([
+        'component_id' => $this->api->displayCode(),
+        'product' => 'Satis Macro',
+        'application_id' => $this->version->displayCode().' · Macro Alpha',
+        'repository_id' => $this->repository->displayCode().' · satis/api',
+        'technology' => 'Laravel',
+    ])
+        ->and($snapshot['annex']['databases']['rows'][0])->toMatchArray(['database_engine' => 'MySQL', 'support' => 'Hors support (fin : 31/10/2023)'])
+        ->and(collect($snapshot['annex']['dependencies']['rows'])->firstWhere('dependency_name', 'php'))->toMatchArray(['dependency_version' => '7.4.33', 'evidence_url' => 'https://gitlab.example.test/satis/api'])
+        ->and($snapshot['pending'])->toBe(['API et intégrations : non suivies dans l’application']);
 
     $risks = collect($sections['architecture.risks']['blocks'])->pluck('text')->implode("\n");
     expect($risks)
-        ->toContain('satis/api : php 7.4.33 — hors support')
-        ->toContain('Base principale : MySQL 5.7 — hors support')
-        ->not->toContain('laravel 12.1.0')
-        ->not->toContain('intégration sans preuve')
-        ->and(collect($sections['architecture.overview']['blocks'])->pluck('text')->implode("\n"))
-        ->toContain('1 application, 1 dépôt et 3 composants dans le périmètre')
-        ->not->toContain('Portail SaaS');
+        ->toContain('MySQL 5.7 — hors support (fin : 31/10/2023) · Macro Alpha')
+        ->toContain('php 7.4.33 — hors support')
+        ->not->toContain('Laravel 12.1.0');
+
+    Storage::disk('local')->assertExists([$generation->docx_path, $generation->xlsx_path]);
+    expect(docxText(Storage::disk('local')->path($generation->docx_path)))
+        ->not->toContain('{{')
+        ->toContain('Technologies et support')
+        ->toContain('Cartographie par application')
+        ->toContain('MODÈLE V2.0');
 });
 
-it('marks a component without repository or evidence as to be confirmed', function () {
+it('marks a component without repository as to be confirmed in the annex', function () {
     $generation = ($this->generate)();
 
     expect($generation->missing_count)->toBeGreaterThan(0)
         ->and(collect(json_decode($generation->snapshot, true)['sections'])->keys()->all())
-        ->toBe(['architecture.overview', 'components.table', 'integrations.table', 'databases.table', 'dependencies.table', 'architecture.risks']);
+        ->toBe(['overview.figures', 'technologies.table', 'applications.map', 'architecture.risks']);
+});
+
+it('maps every product when none is chosen', function () {
+    $assur = Product::factory()->create(['name' => 'Satis Assur', 'code' => 'ASSUR']);
+    $other = Version::factory()->for($assur)->create(['name' => 'Assur Beta']);
+
+    $generation = app(GenerateReport::class)->handle('L3', new ReportScope(null), $this->user);
+    $sections = json_decode($generation->snapshot, true)['sections'];
+    $map = collect($sections['applications.map']['blocks']);
+
+    expect(json_decode($generation->snapshot, true)['control']['product'])->toBe('Tous les produits')
+        ->and($map->where('type', 'h2')->pluck('text')->all())->toBe(['Satis Assur', 'Satis Macro'])
+        ->and($map->where('type', 'h3')->pluck('text')->all())->toBe(['Assur Beta', 'Macro Alpha'])
+        ->and(collect($sections['architecture.risks']['blocks'])->pluck('text')->implode("\n"))
+        ->toContain('Architecture non décrite : Assur Beta')
+        ->toContain('Aucun dépôt enregistré : Assur Beta');
 });

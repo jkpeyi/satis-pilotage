@@ -12,7 +12,7 @@ class ReportForm extends Form
 {
     public string $code = 'L1';
 
-    /** Empty for every product: allowed for L1 only, the inventory of the whole estate. */
+    /** Empty for every product: allowed for the maps of the whole estate (L1, L3). */
     public string $product_id = '';
 
     /** Empty for every customer (of the product, when one is chosen). */
@@ -66,10 +66,10 @@ class ReportForm extends Form
         ];
     }
 
-    /** L1 inventories every product unless one is chosen; the other deliverables are per product. */
+    /** L1 and L3 map every product unless one is chosen; the other deliverables are per product. */
     public function allowsAllProducts(): bool
     {
-        return $this->code === 'L1';
+        return in_array($this->code, ['L1', 'L3'], true);
     }
 
     /**

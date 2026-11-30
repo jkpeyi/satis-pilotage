@@ -137,3 +137,17 @@ it('requires a product for the deliverables other than L1', function () {
 
     expect(ReportGeneration::query()->count())->toBe(0);
 });
+
+it('starts L3 on every product and keeps a product for L2', function () {
+    $this->actingAs($this->user);
+
+    Livewire::test(Index::class)
+        ->set('form.code', 'L2')
+        ->assertSet('form.product_id', (string) $this->version->product_id)
+        ->set('form.code', 'L3')
+        ->assertSet('form.product_id', '')
+        ->call('generate')
+        ->assertHasNoErrors();
+
+    expect(ReportGeneration::query()->sole()->scope)->toBe(['product_id' => null, 'customer_id' => null]);
+});
