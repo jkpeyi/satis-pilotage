@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Referential\RegisterTechnologies;
 use App\Actions\Referential\ResolveStackSupport;
 use App\Enums\SupportStatus;
 use App\Models\Technology;
@@ -47,4 +48,23 @@ it('reports supported, out of support and unknown components', function () {
         ->and($support['laravel']['status'])->toBe(SupportStatus::OutOfSupport)
         ->and($support['react']['status'])->toBe(SupportStatus::Unknown)
         ->and(array_keys($support))->toBe(['laravel', 'php', 'react']);
+});
+
+it('matches a cycle named with letters to its named and numbered versions', function () {
+    Technology::factory()->create(['component' => 'oracle', 'cycle' => '19c', 'end_of_support' => '2029-12-31']);
+    $resolve = app(ResolveStackSupport::class);
+
+    expect($resolve->match('oracle', '19c')?->cycle)->toBe('19c')
+        ->and($resolve->match('oracle', '19C')?->cycle)->toBe('19c')
+        ->and($resolve->match('oracle', '19.3.0')?->cycle)->toBe('19c')
+        ->and($resolve->match('oracle', '191'))->toBeNull()
+        ->and($resolve->match('oracle', '21c'))->toBeNull()
+        ->and($resolve->handle(['oracle' => '19c'], Carbon::parse('2026-11-30'))['oracle']['status'])->toBe(SupportStatus::Supported);
+});
+
+it('lets a numbered cycle cover the release named after it', function () {
+    Technology::factory()->create(['component' => 'oracle', 'cycle' => '19', 'end_of_support' => '2029-12-31']);
+
+    expect(app(ResolveStackSupport::class)->match('oracle', '19c')?->cycle)->toBe('19')
+        ->and(app(RegisterTechnologies::class)->cycleFor('oracle', '19c'))->toBeNull();
 });

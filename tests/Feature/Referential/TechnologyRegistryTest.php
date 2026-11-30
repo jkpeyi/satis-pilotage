@@ -33,6 +33,8 @@ it('derives the cycle of a version without duplicating a known one', function (s
     'granularity of the known cycles' => ['oracle', '21.4.0', '21.4'],
     'covered by a known cycle' => ['laravel', '10.48.4', null],
     'no number' => ['vue', 'latest', null],
+    'release named with letters' => ['oracle', '19c', '19c'],
+    'named release in upper case' => ['postgresql', '11G', '11g'],
 ]);
 
 it('registers the stack of a repository when it is saved, without a support date', function () {
@@ -77,7 +79,7 @@ it('brings in the technologies entered before, from the technologies page', func
         ->call('sync')
         ->assertDispatched('notify', message: 'Toutes les technologies des versions sont déjà dans le référentiel.');
 
-    expect(($this->cycles)())->toBe(['angular 12', 'oracle 19', 'symfony 5']);
+    expect(($this->cycles)())->toBe(['angular 12', 'oracle 19c', 'symfony 5']);
 
     Technology::query()->where('component', 'symfony')->update(['end_of_support' => '2029-02-28']);
     Livewire::test(TechnologiesPage::class)

@@ -217,3 +217,22 @@ it('creates a technology cycle and rejects a duplicate', function () {
         ->call('save')
         ->assertHasErrors(['form.cycle' => 'unique']);
 });
+
+it('accepts a cycle named with letters, such as Oracle 19c', function () {
+    Livewire::test(Technologies\Index::class)
+        ->call('create')
+        ->set('form.componentName', 'oracle')
+        ->set('form.cycle', '19C')
+        ->set('form.end_of_support', '2029-12-31')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(Technology::query()->sole()->cycle)->toBe('19c');
+
+    Livewire::test(Technologies\Index::class)
+        ->call('create')
+        ->set('form.componentName', 'oracle')
+        ->set('form.cycle', 'c19')
+        ->call('save')
+        ->assertHasErrors(['form.cycle' => 'regex']);
+});

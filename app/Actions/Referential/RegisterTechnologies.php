@@ -64,9 +64,14 @@ final class RegisterTechnologies
 
         $cycles = $this->knownCycles($component);
         foreach ($cycles as $cycle) {
-            if ($clean === $cycle || str_starts_with($clean, $cycle.'.')) {
+            if (ResolveStackSupport::covers($cycle, $version)) {
                 return null;
             }
+        }
+
+        // A release named with letters (Oracle 19c, 11g) keeps them: its cycle is "19c".
+        if (preg_match('/^(\d+)([a-z]+)\b/i', $clean, $named) === 1) {
+            return $named[1].strtolower($named[2]);
         }
 
         $minor = $cycles !== []

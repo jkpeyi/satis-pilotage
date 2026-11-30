@@ -48,13 +48,38 @@ final class ResolveStackSupport
      */
     public function match(string $component, string $version): ?Technology
     {
-        $clean = ltrim((string) preg_replace('/^[^0-9]*/', '', $version), 'v');
-
         return $this->technologiesFor($component)
-            ->filter(fn (Technology $technology): bool => $clean === $technology->cycle
-                || str_starts_with($clean, $technology->cycle.'.'))
+            ->filter(fn (Technology $technology): bool => self::covers($technology->cycle, $version))
             ->sortByDesc(fn (Technology $technology): int => strlen($technology->cycle))
             ->first();
+    }
+
+    /**
+     * Whether a version belongs to a cycle: "9.52.16" to "9", "8.1.27" to "8.1". A cycle may end
+     * with letters, as Oracle's "19c" or "11g": it then covers "19c" and the numbered "19.3.0";
+     * a numbered cycle "19" also covers "19c".
+     */
+    public static function covers(string $cycle, string $version): bool
+    {
+        $cycle = strtolower(trim($cycle));
+        $clean = strtolower(ltrim((string) preg_replace('/^[^0-9]*/', '', trim($version)), 'v'));
+
+        if ($cycle === '' || $clean === '') {
+            return false;
+        }
+
+        if ($clean === $cycle || str_starts_with($clean, $cycle.'.') || str_starts_with($clean, $cycle.' ')) {
+            return true;
+        }
+
+        // A numbered cycle also covers the release named after it: "19" covers "19c".
+        if (preg_match('/^'.preg_quote($cycle, '/').'[a-z]+$/', $clean) === 1) {
+            return true;
+        }
+
+        $base = rtrim($cycle, 'abcdefghijklmnopqrstuvwxyz');
+
+        return $base !== $cycle && ($clean === $base || str_starts_with($clean, $base.'.'));
     }
 
     private function status(?Technology $technology, ?CarbonInterface $at): SupportStatus
