@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\RepositoryRole;
 use App\Models\Concerns\Archivable;
 use App\Models\Concerns\HasDisplayCode;
 use App\Models\Concerns\HasUserstamps;
@@ -20,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property list<string>|null $active_branches
  */
 #[Fillable([
-    'version_id', 'path', 'gitlab_project_id', 'web_url', 'role',
+    'version_id', 'path', 'gitlab_project_id', 'web_url',
     'production_branch', 'active_branches', 'stack', 'stack_detected_at',
 ])]
 class Repository extends Model
@@ -36,7 +35,6 @@ class Repository extends Model
     protected function casts(): array
     {
         return [
-            'role' => RepositoryRole::class,
             'active_branches' => 'array',
             'stack' => 'array',
             'stack_detected_at' => 'datetime',

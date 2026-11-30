@@ -2,7 +2,6 @@
 
 namespace App\Actions\Referential;
 
-use App\Enums\RepositoryRole;
 use App\Models\Repository;
 use DomainException;
 
@@ -15,7 +14,7 @@ final class SaveRepository
     public function __construct(private readonly RegisterTechnologies $registerTechnologies) {}
 
     /**
-     * @param  array{version_id: int, web_url: string, role: RepositoryRole, production_branch: string, active_branches: list<string>, stack: array<string, string>}  $data
+     * @param  array{version_id: int, web_url: string, production_branch: string, active_branches: list<string>, stack: array<string, string>}  $data
      */
     public function handle(array $data, ?Repository $repository = null): Repository
     {

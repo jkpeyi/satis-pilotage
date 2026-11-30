@@ -3,7 +3,6 @@
 use App\Actions\Reports\GenerateReport;
 use App\Enums\ComponentType;
 use App\Enums\EnvironmentType;
-use App\Enums\RepositoryRole;
 use App\Enums\VerificationStatus;
 use App\Enums\VersionStatus;
 use App\Models\Component;
@@ -43,7 +42,7 @@ beforeEach(function () {
     $this->version = Version::factory()->for($this->product)->for($this->customer)->create(['name' => 'Macro Alpha']);
     $this->repository = Repository::factory()->for($this->version)->create([
         'path' => 'satis/macro-alpha-api',
-        'role' => RepositoryRole::Backend,
+
         'web_url' => 'https://gitlab.example.test/satis/macro-alpha-api',
         'stack' => ['php' => '7.4.33'],
     ]);
@@ -102,10 +101,12 @@ it('shows missing data as "À confirmer" and lists it in the pending items', fun
         ->and((float) $generation->completeness)->toBeLessThan(100.0);
 });
 
-it('reports the owner, the deputy and the stacks of each application, with a clickable repository', function () {
+it('reports the owner, the deputy and the back-end and front-end technologies from the components, with a clickable repository', function () {
     $this->actingAs($this->user);
     $deputy = User::factory()->create(['name' => 'Koffi Yao']);
     $this->version->update(['technical_owner_id' => $this->user->id, 'deputy_id' => $deputy->id, 'is_historical_pivot' => true]);
+    Component::factory()->for($this->version)->create(['name' => 'API', 'type' => ComponentType::Api, 'technology' => 'Laravel', 'technology_version' => '9.52.16']);
+    Component::factory()->for($this->version)->create(['name' => 'Front', 'type' => ComponentType::Web, 'technology' => 'React', 'technology_version' => '17.0.2']);
     $this->version->applyVerificationStatus(VerificationStatus::Verified);
     $this->version->save();
 
@@ -120,7 +121,8 @@ it('reports the owner, the deputy and the stacks of each application, with a cli
 
     expect($application['technical_owner'])->toBe('Awa Koné')
         ->and($application['deputy'])->toBe('Koffi Yao')
-        ->and($application['backend'])->toBe('php 7.4.33')
+        ->and($application['backend'])->toBe('Laravel 9.52.16')
+        ->and($application['frontend'])->toBe('React 17.0.2')
         ->and($application)->not->toHaveKeys(['verification_status', 'comparison_role'])
         ->and($application['database_engine'])->toBe('MySQL 5.7')
         ->and($document)->toContain('HYPERLINK &quot;https://gitlab.example.test/satis/macro-alpha-api&quot;')
