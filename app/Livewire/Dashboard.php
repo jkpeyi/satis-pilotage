@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\Issue;
 use App\Models\Product;
 use App\Models\Version;
+use App\Queries\VersionFilling;
 use App\Support\Effort;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -26,9 +27,13 @@ class Dashboard extends Component
         return Issue::query()->whereNull('archived_at')->whereIn('status', IssueStatus::openValues());
     }
 
-    public function render(): View
+    public function render(VersionFilling $versionFilling): View
     {
+        $versions = $versionFilling->inService();
+
         return view('livewire.dashboard', [
+            'fillingVersions' => $versions,
+            'filling' => $versionFilling->forVersions($versions),
             'counts' => [
                 'Produits' => Product::query()->active()->count(),
                 'Clients' => Customer::query()->active()->count(),

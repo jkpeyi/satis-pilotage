@@ -107,6 +107,8 @@
         <livewire:versions.architecture :version="$version" :show-archived="$showArchivedItems" :key="'architecture-'.$version->id" />
 
         @include('livewire.versions.partials.environments')
+
+        @include('livewire.versions.partials.filling')
     </div>
 
     <x-ui.audit :record="$version" class="mt-6" />
