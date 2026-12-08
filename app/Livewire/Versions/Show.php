@@ -13,6 +13,7 @@ use App\Livewire\Forms\EnvironmentForm;
 use App\Livewire\Forms\RepositoryForm;
 use App\Models\Repository;
 use App\Models\Version;
+use App\Queries\VersionFilling;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
@@ -121,7 +122,7 @@ class Show extends Component
         $archiveRecord->handle($environment, ! $environment->isArchived());
     }
 
-    public function render(ResolveStackSupport $resolveStackSupport): View
+    public function render(ResolveStackSupport $resolveStackSupport, VersionFilling $versionFilling): View
     {
         $this->version->load(['product', 'customer', 'technicalOwner', 'deputy', 'verifier', 'creator', 'editor']);
 
@@ -131,6 +132,8 @@ class Show extends Component
             ->get();
 
         return view('livewire.versions.show', [
+            'filling' => $versionFilling->forVersions(collect([$this->version]))[$this->version->id],
+            'fillingByModule' => $versionFilling->byModule($this->version),
             'repositories' => $repositories,
             'environments' => $this->version->environments()
                 ->when(! $this->showArchivedItems, fn ($query) => $query->whereNull('archived_at'))
